@@ -51,10 +51,16 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 
 {{/*
-Adds the pod labels.
+Adds the pod labels. The app.kubernetes.io/version label defaults to the chart
+appVersion and can be overridden through .Values.podLabels.
 */}}
 {{- define "workload-identity-webhook.podLabels" -}}
-{{- if .Values.podLabels }}
-{{- toYaml .Values.podLabels | nindent 8 }}
+{{- $labels := dict }}
+{{- if .Chart.AppVersion }}
+{{- $_ := set $labels "app.kubernetes.io/version" (.Chart.AppVersion | toString) }}
+{{- end }}
+{{- $labels = merge (deepCopy (.Values.podLabels | default dict)) $labels }}
+{{- if $labels }}
+{{- toYaml $labels | nindent 8 }}
 {{- end }}
 {{- end }}
