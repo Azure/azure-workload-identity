@@ -1,10 +1,12 @@
 package proxy
 
 import (
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"testing"
+	"time"
 
 	"monis.app/mlog"
 
@@ -39,5 +41,43 @@ func TestProbeError(t *testing.T) {
 
 	if err := probe(server.URL + "/readyz"); err == nil {
 		t.Errorf("probe() = nil, want error")
+	}
+}
+
+func TestProbeRetriesUntilProxyIsListening(t *testing.T) {
+	// reserve a free port, then leave it closed until after the first attempt
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("failed to listen: %v", err)
+	}
+	addr := l.Addr().String()
+	if err := l.Close(); err != nil {
+		t.Fatalf("failed to close listener: %v", err)
+	}
+
+	server := &http.Server{
+		ReadHeaderTimeout: time.Second,
+		Handler:           http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}),
+	}
+	defer server.Close()
+
+	serveErr := make(chan error, 1)
+	go func() {
+		time.Sleep(waitTime / 2)
+		l, err := net.Listen("tcp", addr)
+		if err != nil {
+			serveErr <- err
+			return
+		}
+		serveErr <- server.Serve(l)
+	}()
+
+	if err := probe("http://" + addr + "/readyz"); err != nil {
+		select {
+		case e := <-serveErr:
+			t.Fatalf("test server failed: %v", e)
+		default:
+		}
+		t.Errorf("probe() = %v, want nil", err)
 	}
 }

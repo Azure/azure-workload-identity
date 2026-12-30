@@ -27,6 +27,7 @@ func probe(url string) error {
 	client := &http.Client{
 		Timeout: clientTimeout,
 	}
+	var lastErr error
 	for i := 0; i < retryCount; i++ {
 		req, err := http.NewRequest(http.MethodGet, url, nil)
 		if err != nil {
@@ -34,12 +35,16 @@ func probe(url string) error {
 		}
 		resp, err := client.Do(req)
 		if err != nil {
-			return err
-		}
-		if resp.StatusCode == http.StatusOK {
-			return nil
+			// the proxy may not be listening yet, so retry
+			lastErr = err
+		} else {
+			_ = resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				return nil
+			}
+			lastErr = errors.Errorf("unexpected status code %d", resp.StatusCode)
 		}
 		time.Sleep(waitTime)
 	}
-	return errors.Errorf("failed to probe proxy")
+	return errors.Wrap(lastErr, "failed to probe proxy")
 }
